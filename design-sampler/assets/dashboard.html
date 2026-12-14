@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design sampler</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111719;color:#edf3f2;font:16px system-ui}
+header{position:sticky;top:0;z-index:1;background:#111719f5;border-bottom:1px solid #354649;padding:1rem max(1rem,calc((100vw - 1400px)/2))}
+h1{margin:0 0 .6rem}
+nav{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+input,select,button{font:inherit;accent-color:#97edc1}
+button,select,input[type=search]{background:#202d2f;color:inherit;border:1px solid #56716a;border-radius:6px;padding:.4rem .6rem}
+main{max-width:1440px;margin:auto;padding:1rem;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+article,dialog{min-width:0;background:#192427;border:1px solid #354649;border-radius:10px;color:inherit}
+article:has(:checked){border-color:#97edc1}
+.preview{min-height:100px;display:grid;place-items:center;overflow:hidden;border-radius:9px}
+img{width:100%;max-height:65vh;object-fit:contain;display:block}
+.swatches{display:flex;min-height:65px;width:100%}
+.swatches span{flex:1}
+pre{white-space:pre-wrap;padding:.6rem}
+footer,dialog{padding:.75rem}
+footer div{margin-top:.5rem;display:flex;gap:.75rem;align-items:center}
+a,output{color:#97edc1}
+dialog{width:min(900px,94vw)}
+dialog::backdrop{background:#000b}
+form{display:flex;align-items:center;justify-content:space-between}
+</style>
+<header><h1></h1><nav>
+<input type="search" aria-label="Search options" placeholder="Search options">
+<select aria-label="Category"><option value="">All categories</option></select>
+<label><input id="shortlist" type="checkbox"> Picks only</label>
+<button id="copy">Copy picks</button><output aria-live="polite"></output>
+</nav></header>
+<main></main>
+<dialog><form method="dialog"><strong></strong><button>Close</button></form><section></section></dialog>
+<script id="catalog" type="application/json">
+{"batch":"Design sampler","options":[]}
+</script>
+<script>
+const catalog=JSON.parse(document.querySelector('#catalog').textContent);
+const main=document.querySelector('main');
+const dialog=document.querySelector('dialog');
+const filter=document.querySelector('select');
+const search=document.querySelector('input[type=search]');
+const shortlist=document.querySelector('#shortlist');
+const output=document.querySelector('output');
+const selected=new Set();
+const seen=new Set();
+document.title=document.querySelector('h1').textContent=catalog.batch;
+
+function element(tag,text){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  return node;
+}
+
+function preview(option){
+  const card=element('div');
+  card.className='preview';
+  if(option.image){
+    const image=element('img');
+    image.src=option.image;
+    image.alt=option.alt||option.title;
+    image.loading='lazy';
+    card.append(image);
+  }
+  if(option.colors?.length){
+    const swatches=element('div');
+    swatches.className='swatches';
+    for(const color of option.colors){
+      const swatch=element('span');
+      swatch.style.backgroundColor=color;
+      swatch.title=color;
+      swatches.append(swatch);
+    }
+    card.append(swatches);
+  }
+  if(option.specimen){
+    const sample=element('pre',option.specimen);
+    if(option.font) sample.style.fontFamily=option.font;
+    card.append(sample);
+  }
+  return card;
+}
+
+const cards=catalog.options.map((option,index)=>{
+  if(!option.id||seen.has(option.id)) throw new Error('Each option needs a unique ID');
+  seen.add(option.id);
+  const number=index+1;
+  const article=element('article');
+  const footer=element('footer');
+  const label=element('label');
+  const check=element('input');
+  check.type='checkbox';
+  check.onchange=()=>{
+    if(check.checked) selected.add(option.id);
+    else selected.delete(option.id);
+    refresh();
+  };
+  label.append(check,' '+number+'. '+option.title);
+  const actions=element('div');
+  const enlarge=element('button','Enlarge');
+  enlarge.onclick=()=>{
+    dialog.querySelector('strong').textContent=option.title;
+    dialog.querySelector('section').replaceChildren(preview(option));
+    dialog.showModal();
+  };
+  actions.append(enlarge);
+  if(option.source && /^https?:\/\//i.test(option.source)){
+    const source=element('a','Source');
+    source.href=option.source;
+    source.target='_blank';
+    source.rel='noopener';
+    actions.append(source);
+  }
+  footer.append(label);
+  if(option.note) footer.append(element('div',option.note));
+  footer.append(actions);
+  article.append(preview(option),footer);
+  main.append(article);
+  return {article,option,number};
+});
+
+for(const category of [...new Set(catalog.options.map(option=>option.category).filter(Boolean))]){
+  filter.append(element('option',category));
+}
+function refresh(){
+  const query=search.value.trim().toLowerCase();
+  for(const {article,option} of cards){
+    article.hidden=!!filter.value&&option.category!==filter.value
+      || shortlist.checked&&!selected.has(option.id)
+      || !!query&&![option.title,option.category,option.note].filter(Boolean).join(' ').toLowerCase().includes(query);
+  }
+  output.textContent=selected.size+' selected';
+}
+search.oninput=filter.onchange=shortlist.onchange=refresh;
+document.querySelector('#copy').onclick=()=>{
+  const picks=cards.filter(({option})=>selected.has(option.id));
+  if(!picks.length) return;
+  const text=catalog.batch+' picks: '+picks.map(({number,option})=>number+' ('+option.id+')').join(', ');
+  const field=element('textarea',text);
+  document.body.append(field);
+  field.select();
+  if(document.execCommand('copy')) output.textContent='Copied '+picks.length+' picks';
+  else output.textContent=text;
+  field.remove();
+};
+refresh();
+</script>
+</html>
